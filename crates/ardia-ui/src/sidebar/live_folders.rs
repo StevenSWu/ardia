@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use ardia_state::settings::LiveFolderIcon;
 use ardia_state::tabs::Tab;
-use ardia_state::{Action, GroupId, TabId};
+use ardia_state::{GroupId, TabId};
 use ardia_theme::layout::sidebar;
 use ardia_theme::motion::{CubicBezier, duration, ease_out_cubic};
 use gpui::{
@@ -28,8 +28,8 @@ use crate::primitives::tokens::{line_height, space, type_size};
 use crate::scale::px;
 use crate::sidebar::group_list::motion::group_ui;
 use crate::sidebar::group_list::{
-    FoldMember, GROUP_INNER_RADIUS, GroupBlock, TITLE_GAP, TITLE_TRAILING, folder_or_icon,
-    group_surface, group_title_color,
+    FoldMember, GroupBlock, TITLE_GAP, TITLE_TRAILING, folder_or_icon, group_header, group_surface,
+    group_title_color,
 };
 use crate::sidebar::motion_clock;
 use crate::sidebar::row_look;
@@ -444,52 +444,10 @@ fn live_item_row(x: &Ctx, item: &Item, in_stack: bool) -> AnyElement {
             );
         }
     };
-    let icon_el = if resettable {
-        let reset = c.emit.click(Msg::Store(Action::ReturnToPinnedUrl {
-            tab: tab.unwrap_or_else(|| TabId::new("")),
-        }));
-        let reset_button = TabControl::icon(
-            SharedString::from(format!("live-reset:{}", item.id)),
-            "Back to Pinned URL",
-            16.,
-        );
-        reset_button
-            .group("live-reset")
-            .on_click(move |e, w, cx| {
-                cx.stop_propagation();
-                reset(e, w, cx);
-            })
-            .tooltip(crate::primitives::controls::tooltip(
-                "Back to Pinned URL".into(),
-                c.p,
-            ))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .group_hover("live-reset", |s| s.opacity(0.))
-                    .child(item_icon(x, item, completion)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .opacity(0.)
-                    .group_hover("live-reset", |s| s.opacity(1.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(glyph(
-                        sf("arrow.uturn.backward", Icon::Undo),
-                        11.,
-                        16.,
-                        title_color,
-                        SymbolWeight::Semibold,
-                    )),
-            )
-            .into_any_element()
-    } else {
-        item_icon(x, item, completion)
+    let face = item_icon(x, item, completion);
+    let icon_el = match tab.as_ref().filter(|_| resettable) {
+        Some(tab) => crate::sidebar::away_title::reset_button(c, tab, active, 16., face),
+        None => face,
     };
     let stacked = in_stack
         .then(|| item.pr.as_ref().and_then(|pr| pr.stack.as_ref()))
@@ -522,6 +480,7 @@ fn live_item_row(x: &Ctx, item: &Item, in_stack: bool) -> AnyElement {
         None,
     );
     let row = item_row
+        .a11y_button(item.title.clone())
         .on_click(open)
         .on_mouse_down(MouseButton::Right, menu)
         .when(unread, |this| {
@@ -679,7 +638,9 @@ fn note_row(x: &Ctx, note: &Note) -> AnyElement {
         press.is_some(),
     )
     .gap(px(space::S))
-    .when_some(press, |this, press| this.on_click(send(x.sink, press)))
+    .when_some(press, |this, press| {
+        this.a11y_button(note.text()).on_click(send(x.sink, press))
+    })
     .map(|this| match note {
         Note::Loading => this.child(
             div()
@@ -724,6 +685,7 @@ fn more_row(x: &Ctx, section: rows::Section, count: usize) -> AnyElement {
         0.0,
         true,
     )
+    .a11y_button(format!("Show {count} More"))
     .on_click(send(
         x.sink,
         LiveCommand::ShowAll {
@@ -997,21 +959,10 @@ fn header(x: &Ctx) -> AnyElement {
             );
         }
     };
-    let header = TabControl::content_inset(
-        TabControl::action(
-            row_id("live-header", &folder.id),
-            folder.name.clone(),
-            sidebar::row_height(),
-            GROUP_INNER_RADIUS,
-        ),
-        sidebar::ROW_CONTENT_LEFT,
-        sidebar::ROW_TRAILING,
-    );
-    header
+    group_header(row_id("live-header", &folder.id))
+        .a11y_button(folder.name.clone())
         .aria_expanded(!collapsed)
         .debug_selector(|| "live-folder-header".into())
-        .relative()
-        .flex_none()
         .on_hover({
             let redraw = crate::window::panes::redraw_part();
             crate::sidebar::scroll_hold::held_hover(

@@ -99,7 +99,7 @@ struct Pressable {
 }
 
 fn interactive(
-    id: ElementId,
+    root: Stateful<Div>,
     press_scale: Option<f32>,
     activatable: bool,
     window: &mut Window,
@@ -107,11 +107,12 @@ fn interactive(
     shown: impl FnOnce(bool, bool) -> bool,
     instant: bool,
 ) -> Pressable {
+    let id = gpui::Element::id(&root).expect("stateful button");
     let focus = keyboard_focus(&id, activatable, window, cx);
     let focused = activatable && focus.is_focused(window);
     let state = press_state(&id, window, cx);
     let shown = resolve_interaction(&state, press_scale, shown, instant, window, cx);
-    let element = keyboard_only(track_press(div().id(id), &state), &focus)
+    let element = keyboard_only(track_press(root, &state), &focus)
         .child(crate::primitives::hover_fill::bounds_probe(&state));
     Pressable {
         element,
@@ -194,6 +195,61 @@ pub struct IconButton {
     press_scale: Option<f32>,
     bar_border: Option<Hsla>,
     ring: Hsla,
+}
+
+#[derive(IntoElement)]
+pub(crate) struct ToolbarButton {
+    root: Stateful<Div>,
+    corner: f32,
+    enabled: bool,
+    open: bool,
+    hover: Hsla,
+    pressed: Hsla,
+    ring: Hsla,
+}
+
+impl ToolbarButton {
+    pub(crate) fn new(root: Stateful<Div>, side: f32, corner: f32, p: &Palette) -> Self {
+        Self {
+            root: root.flex_none().relative().size(px(side)).rounded(px(corner)).flex().items_center().justify_center(),
+            corner,
+            enabled: true,
+            open: false,
+            hover: p.toolbar_hover,
+            pressed: p.toolbar_pressed,
+            ring: p.form_accent,
+        }
+    }
+
+    pub(crate) fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    pub(crate) fn open(mut self, open: bool) -> Self {
+        self.open = open;
+        self
+    }
+
+    pub(crate) fn configure(mut self, build: impl FnOnce(Stateful<Div>) -> Stateful<Div>) -> Self {
+        self.root = build(self.root);
+        self
+    }
+}
+
+impl RenderOnce for ToolbarButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let enabled = self.enabled;
+        let open = self.open && enabled;
+        let Pressable { element, shown, focused } = interactive(
+            self.root, None, enabled, window, cx,
+            |hovered, pressed| enabled && (hovered || pressed || open), open,
+        );
+        let fill = if shown.pressed || open { self.pressed } else { self.hover };
+        element.aria_disabled(!enabled)
+            .when(shown.fill > 0., |this| this.bg(fill.opacity(shown.fill)))
+            .when(focused, |this| this.child(focus_ring(self.ring, self.corner, false)))
+    }
 }
 
 const PLAY_SYMBOL_OPTICAL_X: f32 = 1.0;
@@ -299,6 +355,13 @@ impl IconButton {
             bar_border: None,
             ring: p.form_accent,
         }
+    }
+
+    pub fn remove(id: impl Into<ElementId>, p: &Palette) -> Self {
+        Self::new(id, Icon::Trash, p)
+            .size(ardia_theme::tokens::icon_button::M)
+            .color(p.panel_text.destructive)
+            .tooltip("Remove", p)
     }
 
     pub fn bar(mut self, look: &Look) -> Self {
@@ -476,7 +539,7 @@ impl IconButton {
             shown,
             focused,
         } = interactive(
-            self.id,
+            div().id(self.id),
             self.press_scale.filter(|_| enabled),
             handler.is_some() && keyboard.is_none(),
             window,
@@ -615,7 +678,12 @@ pub fn pill_look(
             false,
         ),
         (PillTone::Bar, false) => (gpui::transparent_black(), p.chip_text, false),
-        (PillTone::Prompt | PillTone::Bar, true) => (
+        (PillTone::Prompt, true) => {
+            let look = push_look(p, ButtonKind::Primary);
+            let fill = if pressed { look.pressed } else if hovered { look.hover } else { look.rest };
+            (fill.unwrap_or(p.text), look.ink, false)
+        }
+        (PillTone::Bar, true) => (
             if pressed {
                 p.go_pressed
             } else if hovered {
@@ -761,7 +829,7 @@ impl PillButton {
             shown,
             focused,
         } = interactive(
-            self.id,
+            div().id(self.id),
             (enabled && tone != PillTone::Bar).then_some(CONTROL_PRESS_SCALE),
             handler.is_some(),
             window,
@@ -932,7 +1000,7 @@ impl StepperButton {
             shown,
             focused,
         } = interactive(
-            self.id,
+            div().id(self.id),
             Some(ICON_PRESS_SCALE),
             handler.is_some(),
             window,
@@ -1024,7 +1092,7 @@ impl CloseButton {
             shown,
             focused,
         } = interactive(
-            self.id,
+            div().id(self.id),
             Some(ICON_PRESS_SCALE),
             self.on_click.is_some(),
             window,
@@ -1416,7 +1484,7 @@ impl PushButton {
             shown,
             focused,
         } = interactive(
-            self.id,
+            div().id(self.id),
             enabled.then_some(CONTROL_PRESS_SCALE),
             enabled && self.on_click.is_some(),
             window,
@@ -1784,6 +1852,10 @@ mod tests {
             );
             assert_eq!(
                 pill_look(&p, PillTone::Prompt, true, false, true).fill,
+                p.text
+            );
+            assert_eq!(
+                pill_look(&p, PillTone::Bar, true, false, true).fill,
                 p.go_hover
             );
             assert_eq!(

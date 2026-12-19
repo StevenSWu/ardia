@@ -35,10 +35,10 @@ use crate::omnibox::pulse::{
 };
 use crate::omnibox::{CommandPanel, PanelKey, PanelMsg, other_open_tabs};
 use crate::popovers::context_menu::{MenuEntry, MenuItem, entries_menu, sections};
-use crate::primitives::controls::{CommandOptionLook, IconButton, PillButton, level_shadow};
+use crate::primitives::controls::{IconButton, PillButton, level_shadow};
 use crate::primitives::favicon::{favicon_of, render_favicon};
 use crate::primitives::icons::{Icon, icon};
-use crate::primitives::list::ListRow;
+use crate::primitives::list::suggestion::{SuggestionRow, ROW_PITCH};
 use crate::primitives::text_input::{
     AcceptCompletion, Backspace, Copy, InputStyle, NextLine, PreviousLine,
 };
@@ -72,14 +72,10 @@ pub const LIST_X: f32 = 8.0;
 pub const DROPDOWN_LIST_X: f32 = 6.0;
 pub const LIST_BELOW: f32 = 2.0;
 pub const DROPDOWN_LIST_BELOW: f32 = 6.0;
-pub const ROW_HEIGHT: f32 = 36.0;
-pub const ROW_GAP_Y: f32 = space::XXS;
-const ROW_PITCH: f32 = ROW_HEIGHT + 2.0 * ROW_GAP_Y;
-pub const ROW_PAD_X: f32 = 13.0;
-pub const ROW_GAP: f32 = 11.0;
+pub use crate::primitives::list::suggestion::{ROW_HEIGHT, ROW_GAP_Y, ROW_PAD_X, ROW_GAP, ROW_ICON_BOX};
 pub const ROW_ICON: f32 = 13.0;
 pub const ROW_CALC_ICON: f32 = 14.0;
-pub const ROW_ICON_BOX: f32 = 16.0;
+
 pub const SCOPE_HEIGHT: f32 = 26.0;
 pub const SCOPE_HERO_HEIGHT: f32 = 28.0;
 pub const SCOPE_LEFT: f32 = 7.0;
@@ -493,38 +489,6 @@ fn static_field(c: &Chrome, variant: Variant) -> AnyElement {
         .into_any_element()
 }
 
-fn row_title(c: &Chrome, index: usize, s: &Suggestion) -> AnyElement {
-    let (title, accessory) = suggestion_labels(s);
-    div()
-        .debug_selector(move || format!("suggestion-title-{index}"))
-        .flex_shrink(1.)
-        .min_w_0()
-        .overflow_hidden()
-        .flex()
-        .items_center()
-        .whitespace_nowrap()
-        .text_size(px(font_title()))
-        .child(
-            div()
-                .flex_shrink(0.)
-                .max_w_full()
-                .truncate()
-                .text_color(c.p.text)
-                .child(SharedString::from(title)),
-        )
-        .when_some(accessory, |this, accessory| {
-            this.child(
-                div()
-                    .flex_shrink(1.)
-                    .min_w_0()
-                    .truncate()
-                    .text_color(c.p.text_secondary)
-                    .child(SharedString::from(format!(" — {accessory}"))),
-            )
-        })
-        .into_any_element()
-}
-
 fn suggestion_row(
     c: &Chrome,
     index: usize,
@@ -536,84 +500,21 @@ fn suggestion_row(
     let hint = trailing.or_else(|| row_hint(s));
     let removable = live && removable_url(Some(s)).is_some();
     let group = SharedString::from(format!("suggestion-row-{index}"));
-    let selected_fill = hsla(c.look.theme.command_bar_selected());
     let pick = c.emit.clone();
     let remove = c.emit.clone();
-    let remove_shown = removable;
-    let spoken = match suggestion_labels(s) {
-        (title, Some(accessory)) => format!("{title} \u{2014} {accessory}"),
-        (title, None) => title,
-    };
-    let parsed_hint = hint.map(|hint| {
-        match hint
-            .strip_suffix("  \u{21e5}")
-            .or_else(|| hint.strip_suffix('\u{21e5}'))
-        {
-            Some(prefix) => (prefix.trim_end().to_owned(), true),
-            None => (hint, false),
-        }
-    });
-    let spoken = match &parsed_hint {
-        Some((label, true)) => format!("{spoken} \u{2014} {label}, Press Tab"),
-        Some((label, false)) => format!("{spoken} \u{2014} {label}"),
-        None => spoken,
-    };
-    ListRow::command_option_with(
-        ("suggestion", index),
-        crate::i18n::shared(spoken.into()),
-        selected,
-        CommandOptionLook {
-            fill: selected_fill,
-            hover: c.p.command_hover,
-            inset: ROW_PAD_X,
-            gap: ROW_GAP,
-        },
-    )
+    let (title, detail) = suggestion_labels(s);
+    SuggestionRow {
+        leading: suggestion_icon(c, s, c.p.text_secondary),
+        title, detail, hint, selected,
+    }
+    .build(("suggestion", index), index, c.look)
     .debug_selector(move || format!("suggestion-{index}"))
     .group(group.clone())
-    .h(px(ROW_HEIGHT))
     .my(px(ROW_GAP_Y))
     .when(live, |this| {
         this.on_click(move |_, window, cx| pick.send(Msg::Panel(PanelMsg::Pick(index)), window, cx))
     })
-    .child(
-        div()
-            .flex_none()
-            .debug_selector(move || format!("suggestion-icon-{index}"))
-            .child(suggestion_icon(c, s, c.p.text_secondary)),
-    )
-    .child(row_title(c, index, s))
-    .child(div().flex_1())
-    .when_some(parsed_hint, |this, (label, has_tab)| {
-        this.child(
-            div()
-                .debug_selector(move || format!("suggestion-hint-{index}"))
-                .flex()
-                .items_center()
-                .gap(px(space::XS))
-                .flex_shrink(1.0)
-                .min_w_0()
-                .max_w(px(180.))
-                .text_size(px(font_small()))
-                .text_color(c.p.text_tertiary)
-                .child(
-                    crate::primitives::fade_label::fade_label(
-                        label,
-                        c.p.text_tertiary,
-                        font_small(),
-                    )
-                    .hug(),
-                )
-                .when(has_tab, |this| {
-                    this.child(
-                        div()
-                            .flex_none()
-                            .child(SharedString::new_static("\u{21e5}")),
-                    )
-                }),
-        )
-    })
-    .when(remove_shown, |this| {
+    .when(removable, |this| {
         this.child(
             div()
                 .debug_selector(move || format!("suggestion-remove-{index}"))

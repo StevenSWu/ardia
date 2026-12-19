@@ -211,23 +211,6 @@ impl crate::primitives::list::ListRow {
             .cursor_pointer()
     }
 
-    pub fn highlight_surface(
-        id: impl Into<gpui::ElementId>,
-        label: impl Into<gpui::SharedString>,
-        highlighted: bool,
-        follows_pointer: bool,
-        p: &Palette,
-        click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Stateful<Div> {
-        let (hover, pressed) = (p.row_hover, p.row_selected);
-        Self::surface(id, label, radius::control(), click)
-            .px(px(space::ML))
-            .gap(px(space::M))
-            .when(highlighted, |row| row.bg(hover))
-            .when(follows_pointer, |row| row.hover(move |s| s.bg(hover)))
-            .active(move |s| s.bg(pressed))
-    }
-
     pub(crate) fn option_surface(
         id: impl Into<gpui::ElementId>,
         label: impl Into<gpui::SharedString>,
@@ -491,6 +474,21 @@ impl super::Slider {
     }
 }
 impl super::MenuRow {
+    pub(crate) fn panel(
+        id: impl Into<gpui::ElementId>,
+        label: impl Into<gpui::SharedString>,
+        pressable: bool,
+        p: &Palette,
+    ) -> Stateful<Div> {
+        use ardia_theme::layout::panel;
+        let row = if pressable {
+            Self::interactive(id, label, false, false, p)
+        } else {
+            crate::primitives::list::ListRow::base(id, panel::row_radius())
+        };
+        row.flex_none().px(px(panel::ROW_PADDING)).gap(px(panel::ICON_GAP))
+    }
+
     pub(crate) fn droppable(
         id: impl Into<gpui::ElementId>,
         label: impl Into<gpui::SharedString>,

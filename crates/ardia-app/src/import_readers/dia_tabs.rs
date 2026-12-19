@@ -314,10 +314,13 @@ pub fn script_error(stderr: &str) -> DiaError {
     }
 }
 
-#[cfg(target_os = "macos")]
-mod macos;
-#[cfg(target_os = "macos")]
-pub use macos::{SystemDia, read_from_dia};
+cfg_select! {
+    target_os = "macos" => {
+        mod macos;
+        pub use macos::{SystemDia, read_from_dia};
+    }
+    _ => {}
+}
 
 #[cfg(test)]
 mod tests {
